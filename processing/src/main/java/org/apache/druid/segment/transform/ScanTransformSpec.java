@@ -20,11 +20,16 @@
 package org.apache.druid.segment.transform;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonTypeName;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import org.apache.druid.data.input.impl.DimensionsSpec;
 import org.apache.druid.error.DruidException;
 import org.apache.druid.java.util.common.Intervals;
 import org.apache.druid.query.DataSource;
+import org.apache.druid.query.FilteredDataSource;
+import org.apache.druid.query.TableDataSource;
 import org.apache.druid.query.UnnestDataSource;
 import org.apache.druid.query.scan.ScanQuery;
 import org.apache.druid.segment.VirtualColumn;
@@ -56,14 +61,18 @@ import java.util.Set;
  * }
  * }</pre>
  */
-@JsonTypeName("scan")
+@JsonDeserialize(using = JsonDeserializer.None.class)
+@JsonIgnoreProperties("type")
 public class ScanTransformSpec implements BaseTransformSpec
 {
+  static final String INPUT_TABLE = "__input__";
+
   private final ScanQuery query;
 
   @JsonCreator
   public ScanTransformSpec(@JsonProperty("query") final ScanQuery query)
   {
+    validateInputDataSource(query.getDataSource());
     final List<Interval> intervals = query.getIntervals();
     if (intervals.size() != 1 || !Intervals.isEternity(intervals.get(0))) {
       // The cursor does not filter rows by the scan interval, so a bounded interval would be ignored.
@@ -94,6 +103,12 @@ public class ScanTransformSpec implements BaseTransformSpec
   }
 
   @JsonProperty
+  public String getType()
+  {
+    return BaseTransformSpecDeserializer.SCAN_TYPE;
+  }
+
+  @JsonProperty
   public ScanQuery getQuery()
   {
     return query;
@@ -108,7 +123,46 @@ public class ScanTransformSpec implements BaseTransformSpec
   @Override
   public BaseTransformer toTransformer(Set<String> dimensionExclusions)
   {
-    return new ScanTransformer(query, dimensionExclusions);
+    return new ScanTransformer(query, dimensionExclusions, null);
+  }
+
+  @Override
+  public BaseTransformer toTransformer(DimensionsSpec dimensionsSpec)
+  {
+    return new ScanTransformer(query, dimensionsSpec.getDimensionExclusions(), dimensionsSpec);
+  }
+
+  /**
+   * The embedded query reads the current input row. Only unnest and filtered datasources over
+   * {@code __input__} are accepted; anything else fails at spec construction rather than per row.
+   */
+  private static void validateInputDataSource(final DataSource dataSource)
+  {
+    if (dataSource instanceof TableDataSource) {
+      final String name = ((TableDataSource) dataSource).getName();
+      if (!INPUT_TABLE.equals(name)) {
+        throw invalidDataSource(dataSource);
+      }
+      return;
+    }
+    if (dataSource instanceof UnnestDataSource || dataSource instanceof FilteredDataSource) {
+      for (final DataSource child : dataSource.getChildren()) {
+        validateInputDataSource(child);
+      }
+      return;
+    }
+    throw invalidDataSource(dataSource);
+  }
+
+  private static DruidException invalidDataSource(final DataSource dataSource)
+  {
+    return DruidException.forPersona(DruidException.Persona.USER)
+                         .ofCategory(DruidException.Category.INVALID_INPUT)
+                         .build(
+                             "ScanTransformSpec only supports unnest or filtered over table[%s], got[%s].",
+                             INPUT_TABLE,
+                             dataSource
+                         );
   }
 
   @Override
@@ -134,6 +188,12 @@ public class ScanTransformSpec implements BaseTransformSpec
         columns.addAll(unnest.getUnnestFilter().getRequiredColumns());
       }
       collectRequiredColumns(unnest.getBase(), columns);
+    } else if (dataSource instanceof FilteredDataSource) {
+      final FilteredDataSource filtered = (FilteredDataSource) dataSource;
+      if (filtered.getFilter() != null) {
+        columns.addAll(filtered.getFilter().getRequiredColumns());
+      }
+      collectRequiredColumns(filtered.getBase(), columns);
     }
   }
 
