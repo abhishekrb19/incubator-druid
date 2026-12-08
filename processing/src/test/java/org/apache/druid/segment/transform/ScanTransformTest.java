@@ -639,16 +639,16 @@ public class ScanTransformTest extends InitializedNullHandlingTest
   @Test
   public void testBlendedEventMapKeepsExcludedMetric()
   {
-    final Map<String, Object> event = new BlendedEventMap();
-    final InputRow input = new MapBasedInputRow(TIMESTAMP, List.of("user", "tags"), event);
+    final InputRow firstInput = new MapBasedInputRow(TIMESTAMP, List.of("user", "tags"), new BlendedEventMap(1024));
+    final InputRow secondInput = new MapBasedInputRow(TIMESTAMP, List.of("user", "tags"), new BlendedEventMap(2048));
     final BaseTransformer transformer = new ScanTransformSpec(makeUnnestQuery("tags", "tag"))
         .toTransformer(Set.of("bytes_sent"));
 
-    final List<InputRow> first = transformer.transformToList(input);
-    final List<InputRow> second = transformer.transformToList(input);
+    final List<InputRow> first = transformer.transformToList(firstInput);
+    final List<InputRow> second = transformer.transformToList(secondInput);
     Assertions.assertEquals(1, first.size());
     Assertions.assertEquals(1024, first.get(0).getRaw("bytes_sent"));
-    Assertions.assertEquals(1024, second.get(0).getRaw("bytes_sent"));
+    Assertions.assertEquals(2048, second.get(0).getRaw("bytes_sent"));
     Assertions.assertFalse(first.get(0).getDimensions().contains("bytes_sent"));
     Assertions.assertTrue(first.get(0).getDimensions().contains("tag"));
   }
@@ -1189,8 +1189,11 @@ public class ScanTransformTest extends InitializedNullHandlingTest
   {
     private final Map<String, Object> visible = new LinkedHashMap<>();
 
-    private BlendedEventMap()
+    private final int bytesSent;
+
+    private BlendedEventMap(final int bytesSent)
     {
+      this.bytesSent = bytesSent;
       visible.put("user", "alice");
       visible.put("tags", List.of("a"));
     }
@@ -1205,7 +1208,7 @@ public class ScanTransformTest extends InitializedNullHandlingTest
     public Object get(final Object key)
     {
       if ("bytes_sent".equals(key)) {
-        return 1024;
+        return bytesSent;
       }
       return visible.get(key);
     }

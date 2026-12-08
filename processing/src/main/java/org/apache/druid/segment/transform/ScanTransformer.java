@@ -93,7 +93,9 @@ public class ScanTransformer implements BaseTransformer
   private Cursor cursor;
   // Schema and selectors from the previous input row. Reused until field names change.
   private List<String> cachedDimensions;
-  private Set<String> cachedEventFields;
+  // Names the input row enumerates. Metric exclusions are not part of this key: a blended stream
+  // row omits them from keySet even when getRaw still returns them.
+  private Set<String> cachedEnumeratedFields;
   private List<String> cachedColumns;
   private List<String> cachedDimensionColumns;
   private ColumnValueSelector<?>[] cachedSelectors;
@@ -249,7 +251,10 @@ public class ScanTransformer implements BaseTransformer
       return;
     }
 
-    final Set<String> eventFields = copyEventFieldNames(inputRow);
+    final Set<String> enumeratedFields = new LinkedHashSet<>(enumeratedFieldNames(inputRow));
+    final Set<String> eventFields = new LinkedHashSet<>(enumeratedFields);
+    // Exclusions are copied onto the output row, but they are not part of the cache key.
+    eventFields.addAll(dimensionExclusions);
     final Set<String> nonDimensionEventFields = new LinkedHashSet<>(eventFields);
     nonDimensionEventFields.removeAll(dimensions);
     final List<String> columns = resolveColumns(dimensions, nonDimensionEventFields);
@@ -266,7 +271,7 @@ public class ScanTransformer implements BaseTransformer
     cachedColumns = columns;
     cachedSelectors = selectors;
     cachedDimensions = List.copyOf(dimensions);
-    cachedEventFields = eventFields;
+    cachedEnumeratedFields = enumeratedFields;
   }
 
   private boolean sameSchema(final InputRow inputRow, final List<String> dimensions)
@@ -275,34 +280,7 @@ public class ScanTransformer implements BaseTransformer
       return false;
     }
     final Collection<String> enumerated = enumeratedFieldNames(inputRow);
-    if (enumerated.size() == cachedEventFields.size() && cachedEventFields.containsAll(enumerated)) {
-      return true;
-    }
-    // Blended stream rows omit metric keys from keySet. Those names are dimension exclusions.
-    for (final String name : cachedEventFields) {
-      if (!enumerated.contains(name) && !dimensionExclusions.contains(name)) {
-        return false;
-      }
-    }
-    for (final String name : enumerated) {
-      if (!cachedEventFields.contains(name)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /**
-   * Field names to copy onto each output row. Enumerated raw fields, plus dimension exclusions so a
-   * blended stream event still carries metric inputs that {@code keySet()} does not list.
-   *
-   * <p>Only {@link MapBasedInputRow} and {@link ListBasedInputRow} can enumerate their raw fields.
-   */
-  private Set<String> copyEventFieldNames(final InputRow inputRow)
-  {
-    final Set<String> eventFields = new LinkedHashSet<>(enumeratedFieldNames(inputRow));
-    eventFields.addAll(dimensionExclusions);
-    return eventFields;
+    return enumerated.size() == cachedEnumeratedFields.size() && cachedEnumeratedFields.containsAll(enumerated);
   }
 
   private static Collection<String> enumeratedFieldNames(final InputRow inputRow)
