@@ -472,7 +472,7 @@ This example unnests both `tags` and `services` arrays (via nested unnest data s
 |Property|Description|Required|
 |--------|-----------|--------|
 |`type`|Must be `"scan"`.|Yes|
-|`query`|A [scan query](../querying/scan-query.md) that defines how to process each input row. Use an [unnest data source](../querying/datasource.md#unnest) or a filtered data source over the table `"__input__"`. Other data sources are rejected. Nest multiple unnest data sources for cross-join unnesting. Add `virtualColumns` on the scan query for expression-based column derivations. The interval must be eternity, and `resultFormat` must be `"list"`. `limit` and `offset` apply to each input row. A non-empty `columns` list and a non-time `orderBy` are rejected. The expression-transform `filter` and `transforms` do not apply.|Yes|
+|`query`|A [scan query](../querying/scan-query.md) that defines how to process each input row. Use an [unnest data source](../querying/datasource.md#unnest) or a filtered data source over the table `"__input__"`. Other data sources are rejected. Nest multiple unnest data sources for cross-join unnesting. Add `virtualColumns` on the scan query for expression-based column derivations. The interval must be eternity. `limit` and `offset` apply to each input row. `resultFormat` must be `"list"`. A non-default `batchSize`, a non-empty `columns` list, and a non-time `orderBy` are rejected. Query context is not applied. A virtual column or unnest output named `__time` is rejected; output rows keep the input timestamp. The expression-transform `filter` and `transforms` do not apply.|Yes|
 
 String arrays use `outputType` `STRING`. To filter an array of objects, project the field first, for example `json_value("service", '$.type')`.
 

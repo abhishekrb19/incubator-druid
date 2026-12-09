@@ -33,6 +33,7 @@ import org.apache.druid.error.DruidException;
 import org.apache.druid.error.DruidExceptionMatcher;
 import org.apache.druid.java.util.common.CloseableIterators;
 import org.apache.druid.java.util.common.DateTimes;
+import org.apache.druid.java.util.common.IAE;
 import org.apache.druid.java.util.common.ISE;
 import org.apache.druid.java.util.common.Intervals;
 import org.apache.druid.java.util.common.parsers.CloseableIterator;
@@ -390,6 +391,72 @@ public class ScanTransformTest extends InitializedNullHandlingTest
         e.getMessage().contains("does not support a non-empty 'columns' projection"),
         "unexpected message: " + e.getMessage()
     );
+  }
+
+  @Test
+  public void testNonListResultFormatIsRejected()
+  {
+    final ScanQuery query = Druids.newScanQueryBuilder()
+                                   .dataSource(new TableDataSource("__input__"))
+                                   .eternityInterval()
+                                   .columns((List<String>) null)
+                                   .resultFormat(ScanQuery.ResultFormat.RESULT_FORMAT_COMPACTED_LIST)
+                                   .build();
+    final DruidException e = Assertions.assertThrows(DruidException.class, () -> new ScanTransformSpec(query));
+    Assertions.assertTrue(e.getMessage().contains("resultFormat"), e.getMessage());
+  }
+
+  @Test
+  public void testNonDefaultBatchSizeIsRejected()
+  {
+    final ScanQuery query = Druids.newScanQueryBuilder()
+                                   .dataSource(new TableDataSource("__input__"))
+                                   .eternityInterval()
+                                   .columns((List<String>) null)
+                                   .resultFormat(ScanQuery.ResultFormat.RESULT_FORMAT_LIST)
+                                   .batchSize(1)
+                                   .build();
+    final DruidException e = Assertions.assertThrows(DruidException.class, () -> new ScanTransformSpec(query));
+    Assertions.assertTrue(e.getMessage().contains("batchSize"), e.getMessage());
+  }
+
+  @Test
+  public void testTimeVirtualColumnIsRejected()
+  {
+    // Query virtual columns are rejected while the query is built. Unnest outputs are not, so ScanTransformSpec checks those.
+    final IAE e = Assertions.assertThrows(
+        IAE.class,
+        () -> Druids.newScanQueryBuilder()
+                    .dataSource(new TableDataSource("__input__"))
+                    .virtualColumns(
+                        new ExpressionVirtualColumn("__time", "0", ColumnType.LONG, ExprMacroTable.nil())
+                    )
+                    .eternityInterval()
+                    .build()
+    );
+    Assertions.assertTrue(e.getMessage().contains("__time"), e.getMessage());
+  }
+
+  @Test
+  public void testTimeUnnestOutputIsRejected()
+  {
+    final ScanQuery query = Druids.newScanQueryBuilder()
+                                   .dataSource(UnnestDataSource.create(
+                                       new TableDataSource("__input__"),
+                                       new ExpressionVirtualColumn(
+                                           "__time",
+                                           "\"tags\"",
+                                           ColumnType.LONG,
+                                           ExprMacroTable.nil()
+                                       ),
+                                       null
+                                   ))
+                                   .eternityInterval()
+                                   .columns((List<String>) null)
+                                   .resultFormat(ScanQuery.ResultFormat.RESULT_FORMAT_LIST)
+                                   .build();
+    final DruidException e = Assertions.assertThrows(DruidException.class, () -> new ScanTransformSpec(query));
+    Assertions.assertTrue(e.getMessage().contains("__time"), e.getMessage());
   }
 
   @Test

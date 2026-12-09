@@ -33,6 +33,7 @@ import org.apache.druid.query.TableDataSource;
 import org.apache.druid.query.UnnestDataSource;
 import org.apache.druid.query.scan.ScanQuery;
 import org.apache.druid.segment.VirtualColumn;
+import org.apache.druid.segment.column.ColumnHolder;
 import org.joda.time.Interval;
 
 import java.util.HashSet;
@@ -99,6 +100,26 @@ public class ScanTransformSpec implements BaseTransformSpec
                               query.getColumns()
                           );
     }
+    if (query.getResultFormat() != ScanQuery.ResultFormat.RESULT_FORMAT_LIST) {
+      // The transformer writes input rows, not scan result frames, so compactedList and valueVector would be ignored.
+      throw DruidException.forPersona(DruidException.Persona.USER)
+                          .ofCategory(DruidException.Category.UNSUPPORTED)
+                          .build(
+                              "ScanTransformSpec only supports resultFormat[%s], got[%s].",
+                              ScanQuery.ResultFormat.RESULT_FORMAT_LIST,
+                              query.getResultFormat()
+                          );
+    }
+    if (query.getBatchSize() != ScanQuery.DEFAULT_BATCH_SIZE) {
+      // batchSize bounds scan-engine frames. This path emits one input row at a time.
+      throw DruidException.forPersona(DruidException.Persona.USER)
+                          .ofCategory(DruidException.Category.UNSUPPORTED)
+                          .build(
+                              "ScanTransformSpec does not support batchSize[%s]; omit it.",
+                              query.getBatchSize()
+                          );
+    }
+    rejectTimeColumnNames(query);
     this.query = query;
   }
 
@@ -130,6 +151,41 @@ public class ScanTransformSpec implements BaseTransformSpec
   public BaseTransformer toTransformer(DimensionsSpec dimensionsSpec)
   {
     return new ScanTransformer(query, dimensionsSpec.getDimensionExclusions(), dimensionsSpec);
+  }
+
+  /**
+   * Output rows are stamped with the input timestamp. A generated {@code __time} would disagree with that
+   * and be stored under the original time.
+   */
+  private static void rejectTimeColumnNames(final ScanQuery query)
+  {
+    for (final VirtualColumn virtualColumn : query.getVirtualColumns().getVirtualColumns()) {
+      rejectTimeColumnName(virtualColumn.getOutputName());
+    }
+    rejectTimeColumnNames(query.getDataSource());
+  }
+
+  private static void rejectTimeColumnNames(final DataSource dataSource)
+  {
+    if (dataSource instanceof UnnestDataSource) {
+      rejectTimeColumnName(((UnnestDataSource) dataSource).getVirtualColumn().getOutputName());
+    }
+    for (final DataSource child : dataSource.getChildren()) {
+      rejectTimeColumnNames(child);
+    }
+  }
+
+  private static void rejectTimeColumnName(final String name)
+  {
+    if (ColumnHolder.TIME_COLUMN_NAME.equals(name)) {
+      throw DruidException.forPersona(DruidException.Persona.USER)
+                          .ofCategory(DruidException.Category.INVALID_INPUT)
+                          .build(
+                              "ScanTransformSpec does not support a virtual column or unnest output named[%s]. "
+                              + "Output rows keep the input timestamp.",
+                              name
+                          );
+    }
   }
 
   /**
