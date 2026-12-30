@@ -19,10 +19,14 @@
 
 package org.apache.druid.indexing.common.task.batch.parallel.distribution;
 
+import org.apache.datasketches.common.SketchesArgumentException;
 import org.apache.datasketches.memory.Memory;
 import org.apache.druid.java.util.common.IAE;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 
 public class ArrayOfStringsNullSafeSerdeTest
 {
@@ -64,6 +68,35 @@ public class ArrayOfStringsNullSafeSerdeTest
     testSerde("abc", "def", "");
     testSerde("", "", "");
     testSerde("", null, "abc");
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 2})
+  public void testRejectsInvalidItemCountBeforeReadingFirstLength(final int numItems)
+  {
+    final Memory memory = Mockito.mock(Memory.class);
+    // Every item, including a null or empty string, needs its own length header.
+    Mockito.when(memory.getCapacity()).thenReturn((long) Integer.BYTES);
+
+    Assertions.assertThrows(SketchesArgumentException.class, () -> serde.deserializeFromMemory(memory, numItems));
+    Mockito.verify(memory, Mockito.never()).getInt(Mockito.anyLong());
+  }
+
+  @Test
+  public void testStringsAtNonzeroOffset()
+  {
+    final String[] strings = {null, "", "hello"};
+    final byte[] serialized = serde.serializeToByteArray(strings);
+    final byte[] padded = new byte[Integer.BYTES + serialized.length];
+    System.arraycopy(serialized, 0, padded, Integer.BYTES, serialized.length);
+    final Memory memory = Memory.wrap(padded);
+
+    Assertions.assertArrayEquals(strings, serde.deserializeFromMemory(memory, Integer.BYTES, strings.length));
+    final Memory truncated = memory.region(0, padded.length - 1);
+    Assertions.assertThrows(
+        SketchesArgumentException.class,
+        () -> serde.deserializeFromMemory(truncated, Integer.BYTES, strings.length)
+    );
   }
 
   @Test

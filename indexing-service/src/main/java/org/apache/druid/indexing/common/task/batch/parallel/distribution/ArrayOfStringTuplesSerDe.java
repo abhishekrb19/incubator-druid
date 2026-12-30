@@ -70,21 +70,24 @@ public class ArrayOfStringTuplesSerDe extends ArrayOfItemsSerDe<StringTuple>
   @Override
   public StringTuple[] deserializeFromMemory(final Memory mem, long offsetBytes, final int numItems)
   {
+    // Each tuple has an item count and a byte length before its serialized strings.
+    final long capacity = mem.getCapacity();
+    UnsafeUtil.checkBounds(offsetBytes, (long) numItems * 2 * Integer.BYTES, capacity);
     final StringTuple[] array = new StringTuple[numItems];
     for (int i = 0; i < numItems; i++) {
       // Read the number of items in the StringTuple
-      UnsafeUtil.checkBounds(offsetBytes, Integer.BYTES, mem.getCapacity());
+      UnsafeUtil.checkBounds(offsetBytes, Integer.BYTES, capacity);
       final int numItemsInTuple = mem.getInt(offsetBytes);
       offsetBytes += Integer.BYTES;
 
       // Read the size of byte content
-      UnsafeUtil.checkBounds(offsetBytes, Integer.BYTES, mem.getCapacity());
+      UnsafeUtil.checkBounds(offsetBytes, Integer.BYTES, capacity);
       final int byteContentSize = mem.getInt(offsetBytes);
       offsetBytes += Integer.BYTES;
 
       // Read the byte content
+      UnsafeUtil.checkBounds(offsetBytes, byteContentSize, capacity);
       final byte[] byteContent = new byte[byteContentSize];
-      UnsafeUtil.checkBounds(offsetBytes, byteContentSize, mem.getCapacity());
       mem.getByteArray(offsetBytes, byteContent, 0, byteContentSize);
       offsetBytes += byteContentSize;
 

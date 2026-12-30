@@ -76,20 +76,22 @@ public class ArrayOfStringsNullSafeSerde extends ArrayOfStringsSerDe
   }
 
   @Override
-  public String[] deserializeFromMemory(final Memory mem, final int numItems)
+  public String[] deserializeFromMemory(final Memory mem, long offsetBytes, final int numItems)
   {
+    // Each string, including a null string, has a length header.
+    final long capacity = mem.getCapacity();
+    Util.checkBounds(offsetBytes, (long) numItems * Integer.BYTES, capacity);
     final String[] array = new String[numItems];
-    long offsetBytes = 0;
     for (int i = 0; i < numItems; i++) {
       // Read the length of the ith String
-      Util.checkBounds(offsetBytes, Integer.BYTES, mem.getCapacity());
+      Util.checkBounds(offsetBytes, Integer.BYTES, capacity);
       final int strLength = mem.getInt(offsetBytes);
       offsetBytes += Integer.BYTES;
 
       if (strLength >= 0) {
         // Read the bytes for the String
+        Util.checkBounds(offsetBytes, strLength, capacity);
         final byte[] bytes = new byte[strLength];
-        Util.checkBounds(offsetBytes, strLength, mem.getCapacity());
         mem.getByteArray(offsetBytes, bytes, 0, strLength);
         offsetBytes += strLength;
         array[i] = new String(bytes, StandardCharsets.UTF_8);

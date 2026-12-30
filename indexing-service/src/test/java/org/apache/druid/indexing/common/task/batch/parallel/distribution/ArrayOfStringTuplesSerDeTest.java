@@ -23,6 +23,7 @@ import org.apache.datasketches.memory.Memory;
 import org.apache.druid.data.input.StringTuple;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 public class ArrayOfStringTuplesSerDeTest
 {
@@ -53,6 +54,25 @@ public class ArrayOfStringTuplesSerDeTest
     testSerde(new StringTuple[]{StringTuple.create(null, null), StringTuple.create(null, null)});
     testSerde(new StringTuple[]{StringTuple.create("", ""), StringTuple.create("")});
     testSerde(StringTuple.create("", null, "abc"));
+  }
+
+  @Test
+  public void testRejectsTupleCountBeforeReadingFirstHeader()
+  {
+    final Memory memory = Mockito.mock(Memory.class);
+    Mockito.when(memory.getCapacity()).thenReturn(2L * Integer.BYTES);
+
+    // There is room for one tuple header at offset zero, but not at offset one.
+    Assertions.assertThrows(IllegalArgumentException.class, () -> serde.deserializeFromMemory(memory, 1L, 1));
+    Mockito.verify(memory, Mockito.never()).getInt(Mockito.anyLong());
+  }
+
+  @Test
+  public void testTruncatedTupleContent()
+  {
+    final byte[] serialized = serde.serializeToByteArray(StringTuple.create("abc"));
+    final Memory truncated = Memory.wrap(serialized).region(0, serialized.length - 1);
+    Assertions.assertThrows(IllegalArgumentException.class, () -> serde.deserializeFromMemory(truncated, 1));
   }
 
   @Test
