@@ -21,6 +21,7 @@ package org.apache.druid.indexing.common.task.batch.parallel.distribution;
 
 import org.apache.datasketches.memory.Memory;
 import org.apache.druid.data.input.StringTuple;
+import org.apache.druid.java.util.common.IAE;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -65,6 +66,15 @@ public class ArrayOfStringTuplesSerDeTest
     // There is room for one tuple header at offset zero, but not at offset one.
     Assertions.assertThrows(IllegalArgumentException.class, () -> serde.deserializeFromMemory(memory, 1L, 1));
     Mockito.verify(memory, Mockito.never()).getInt(Mockito.anyLong());
+  }
+
+  @Test
+  public void testRejectsNegativeStringCountInTuple()
+  {
+    final Memory memory = Mockito.mock(Memory.class);
+    Mockito.when(memory.getCapacity()).thenReturn(2L * Integer.BYTES);
+    Mockito.when(memory.getInt(0)).thenReturn(-1);
+    Assertions.assertThrows(IAE.class, () -> serde.deserializeFromMemory(memory, 1));
   }
 
   @Test

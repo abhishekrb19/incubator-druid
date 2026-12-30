@@ -71,14 +71,28 @@ public class ArrayOfStringsNullSafeSerdeTest
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {-1, 2})
-  public void testRejectsInvalidItemCountBeforeReadingFirstLength(final int numItems)
+  @ValueSource(ints = {-1, 0})
+  public void testNonpositiveItemCountReturnsEmpty(final int numItems)
+  {
+    final Memory memory = Mockito.mock(Memory.class);
+    Assertions.assertArrayEquals(new String[0], serde.deserializeFromMemory(memory, numItems));
+    Mockito.verifyNoInteractions(memory);
+  }
+
+  @Test
+  public void testNullMemoryWithZeroItems()
+  {
+    Assertions.assertThrows(NullPointerException.class, () -> serde.deserializeFromMemory(null, 0));
+  }
+
+  @Test
+  public void testRejectsInvalidItemCountBeforeReadingFirstLength()
   {
     final Memory memory = Mockito.mock(Memory.class);
     // Every item, including a null or empty string, needs its own length header.
     Mockito.when(memory.getCapacity()).thenReturn((long) Integer.BYTES);
 
-    Assertions.assertThrows(SketchesArgumentException.class, () -> serde.deserializeFromMemory(memory, numItems));
+    Assertions.assertThrows(SketchesArgumentException.class, () -> serde.deserializeFromMemory(memory, 2));
     Mockito.verify(memory, Mockito.never()).getInt(Mockito.anyLong());
   }
 

@@ -27,6 +27,7 @@ import org.apache.druid.data.input.StringTuple;
 import org.apache.druid.java.util.common.IAE;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 
 /**
  * Serde for {@link StringTuple}.
@@ -78,6 +79,11 @@ public class ArrayOfStringsNullSafeSerde extends ArrayOfStringsSerDe
   @Override
   public String[] deserializeFromMemory(final Memory mem, long offsetBytes, final int numItems)
   {
+    Objects.requireNonNull(mem, "Memory must not be null");
+    if (numItems <= 0) {
+      return new String[0];
+    }
+
     // Each string, including a null string, has a length header.
     final long capacity = mem.getCapacity();
     Util.checkBounds(offsetBytes, (long) numItems * Integer.BYTES, capacity);

@@ -26,6 +26,7 @@ import org.apache.datasketches.common.Util;
 import org.apache.datasketches.memory.Memory;
 import org.apache.datasketches.memory.internal.UnsafeUtil;
 import org.apache.druid.data.input.StringTuple;
+import org.apache.druid.java.util.common.IAE;
 
 /**
  * Serde for {@link StringTuple}.
@@ -78,6 +79,9 @@ public class ArrayOfStringTuplesSerDe extends ArrayOfItemsSerDe<StringTuple>
       // Read the number of items in the StringTuple
       UnsafeUtil.checkBounds(offsetBytes, Integer.BYTES, capacity);
       final int numItemsInTuple = mem.getInt(offsetBytes);
+      if (numItemsInTuple < 0) {
+        throw new IAE("Invalid string count [%s] in tuple at offset [%s]", numItemsInTuple, offsetBytes);
+      }
       offsetBytes += Integer.BYTES;
 
       // Read the size of byte content
